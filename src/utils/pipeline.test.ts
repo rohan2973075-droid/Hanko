@@ -11,6 +11,7 @@ import { postProcessComments } from './postProcess';
 import { computeEvalStats, formatEvalAsCsv } from './exportFormatters';
 import { DEFAULT_SETTINGS } from '../types/review';
 import { DEMO_RAW_COMMENTS, DEMO_RAW_FILES } from '../data/demoPr';
+import { REVIEW_PROFILES, findMatchingProfileId } from '../constants/models';
 
 test('parseGitHubPrUrl parses valid PR URLs, normalizes subpaths/queries/fragments, detects sample PR, and rejects invalid ones', () => {
   const empty = parseGitHubPrUrl('   ');
@@ -181,4 +182,50 @@ test('computeEvalStats and formatEvalAsCsv calculate precision and escape formul
 
   const csv = formatEvalAsCsv(sample, ratings);
   assert.ok(csv.includes('"\'=SUM(A1:A2)"'));
+});
+
+test('postProcessComments enforces changedLinesOnly and findMatchingProfileId matches presets', () => {
+  const preprocessed = preprocessPrFiles(DEMO_RAW_FILES);
+  const invoices = preprocessed.reviewedFiles.find(
+    (f) => f.filename === 'src/routes/invoices.ts',
+  )!;
+  const contextLine = invoices.validNewLines.find(
+    (ln) => !invoices.changedNewLines.includes(ln),
+  );
+  assert.ok(contextLine, 'Expected at least one unchanged context line in demo diff');
+
+  const contextComment = {
+    id: 'ctx-line',
+    file: 'src/routes/invoices.ts',
+    line: contextLine!,
+    severity: 'medium' as const,
+    category: 'bug' as const,
+    title: 'Comment on untouched context line',
+    body: 'Should be dropped when changedLinesOnly is enabled.',
+    confidence: 0.9,
+  };
+
+  const strict = postProcessComments([contextComment], preprocessed.reviewedFiles, {
+    ...DEFAULT_SETTINGS,
+    changedLinesOnly: true,
+  });
+  assert.equal(strict.comments.length, 0);
+  assert.equal(strict.droppedOutOfHunk, 1);
+
+  const permissive = postProcessComments([contextComment], preprocessed.reviewedFiles, {
+    ...DEFAULT_SETTINGS,
+    changedLinesOnly: false,
+  });
+  assert.equal(permissive.comments.length, 1);
+
+  for (const profile of REVIEW_PROFILES) {
+    assert.equal(findMatchingProfileId(profile), profile.id);
+  }
+  assert.equal(
+    findMatchingProfileId({
+      ...REVIEW_PROFILES[0],
+      maxComments: 17,
+    }),
+    null,
+  );
 });

@@ -1,5 +1,13 @@
-import { Fragment, useState } from 'react';
-import { Check, Copy, ThumbsDown, ThumbsUp, XCircle } from 'lucide-react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  ThumbsDown,
+  ThumbsUp,
+  XCircle,
+} from 'lucide-react';
 import type { EvalRating, ParsedFile, ReviewComment } from '../types/review';
 import { SEVERITY_META } from '../types/review';
 
@@ -35,6 +43,7 @@ function InlineCommentCard({
 
   return (
     <article
+      data-comment-id={comment.id}
       aria-label={`Review comment on line ${comment.line}: ${comment.title}`}
       className={`my-2 mx-2 rounded-md border font-sans ${sevMeta.borderClass} ${sevMeta.bgClass} p-3.5 sm:mx-4`}
     >
@@ -136,6 +145,20 @@ export function DiffViewer({
   ratings,
   onRateComment,
 }: DiffViewerProps) {
+  const [activeFindingIdx, setActiveFindingIdx] = useState(0);
+  const viewerRef = useRef<HTMLElement>(null);
+
+  const fileComments = useMemo(() => {
+    if (!file) return [];
+    return comments
+      .filter((c) => c.file === file.filename)
+      .sort((a, b) => a.line - b.line);
+  }, [comments, file]);
+
+  useEffect(() => {
+    setActiveFindingIdx(0);
+  }, [file?.filename]);
+
   if (!file) {
     return (
       <div className="flex min-h-[280px] items-center justify-center rounded-lg border border-white/[0.09] bg-[#111114] p-8 text-center">
@@ -147,17 +170,31 @@ export function DiffViewer({
   }
 
   const commentsByLine = new Map<number, ReviewComment[]>();
-  for (const c of comments) {
-    if (c.file !== file.filename) continue;
+  for (const c of fileComments) {
     const list = commentsByLine.get(c.line) ?? [];
     list.push(c);
     commentsByLine.set(c.line, list);
   }
 
-  const fileCommentCount = comments.filter((c) => c.file === file.filename).length;
+  const fileCommentCount = fileComments.length;
+
+  const jumpToFinding = (nextIndex: number) => {
+    if (fileCommentCount === 0) return;
+    const wrapped = (nextIndex + fileCommentCount) % fileCommentCount;
+    setActiveFindingIdx(wrapped);
+    const target = fileComments[wrapped];
+    if (!target || !viewerRef.current) return;
+    const el = viewerRef.current.querySelector(
+      `[data-comment-id="${CSS.escape(target.id)}"]`,
+    );
+    if (el instanceof HTMLElement) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  };
 
   return (
     <section
+      ref={viewerRef}
       aria-label={`Diff viewer for ${file.filename}`}
       className="min-w-0 overflow-hidden rounded-lg border border-white/[0.09] bg-[#0e0e11]"
     >
@@ -167,7 +204,7 @@ export function DiffViewer({
             {file.filename}
           </h3>
         </div>
-        <div className="flex shrink-0 items-center gap-2.5 font-mono text-xs tabular-nums text-[#8a8a95]">
+        <div className="flex shrink-0 flex-wrap items-center gap-2.5 font-mono text-xs tabular-nums text-[#8a8a95]">
           <span>{file.status}</span>
           <span aria-hidden="true">·</span>
           <span className="text-[#56b877]">+{file.additions}</span>
@@ -176,6 +213,32 @@ export function DiffViewer({
           <span className={fileCommentCount > 0 ? 'text-[#ea4b3c]' : 'text-[#6c6c77]'}>
             {fileCommentCount} {fileCommentCount === 1 ? 'comment' : 'comments'}
           </span>
+          {fileCommentCount > 0 && (
+            <div
+              className="flex items-center gap-1 border-l border-white/[0.1] pl-2.5"
+              aria-label="Navigate findings in this file"
+            >
+              <span className="text-[11px] text-[#9a9aa6]">
+                {Math.min(activeFindingIdx + 1, fileCommentCount)}/{fileCommentCount}
+              </span>
+              <button
+                type="button"
+                onClick={() => jumpToFinding(activeFindingIdx - 1)}
+                aria-label="Previous finding"
+                className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded border border-white/[0.1] bg-[#1a1a20] text-[#b4b4c0] transition-colors hover:border-white/[0.24] hover:text-white focus-visible:outline-2 focus-visible:outline-[#e54839]"
+              >
+                <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => jumpToFinding(activeFindingIdx + 1)}
+                aria-label="Next finding"
+                className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded border border-white/[0.1] bg-[#1a1a20] text-[#b4b4c0] transition-colors hover:border-white/[0.24] hover:text-white focus-visible:outline-2 focus-visible:outline-[#e54839]"
+              >
+                <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -235,7 +298,11 @@ export function DiffViewer({
 
                   return (
                     <Fragment key={`${hunkIdx}-${lineIdx}`}>
-                      <tr className={`${rowBg} hover:bg-white/[0.025]`}>
+                      <tr
+                        className={`${rowBg} hover:bg-white/[0.025] ${
+                          lineComments.length > 0 ? 'border-l-2 border-l-[#e54839]' : ''
+                        }`}
+                      >
                         <td className="w-12 select-none border-r border-white/[0.04] px-2 py-0.5 text-right tabular-nums text-[#585864]">
                           {line.oldLine ?? ''}
                         </td>

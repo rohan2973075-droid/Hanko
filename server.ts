@@ -206,13 +206,25 @@ function normalizeModelPayload(
   return { summary, verdict, comments };
 }
 
+function isRateOrQuotaError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const msg = String((err as { message?: unknown }).message ?? '').toLowerCase();
+  const status = (err as { status?: unknown }).status;
+  return (
+    status === 429 ||
+    msg.includes('429') ||
+    msg.includes('resource_exhausted') ||
+    msg.includes('quota') ||
+    msg.includes('rate limit')
+  );
+}
+
 function isRetryableGeminiError(err: unknown): boolean {
   if (!err || typeof err !== 'object') return false;
   const msg = String((err as { message?: unknown }).message ?? '').toLowerCase();
   const status = (err as { status?: unknown }).status;
-  if (typeof status === 'number' && (status === 429 || status >= 500)) return true;
+  if (typeof status === 'number' && status >= 500) return true;
   return (
-    msg.includes('429') ||
     msg.includes('503') ||
     msg.includes('500') ||
     msg.includes('timeout') ||
@@ -220,6 +232,26 @@ function isRetryableGeminiError(err: unknown): boolean {
     msg.includes('unavailable') ||
     msg.includes('econnreset')
   );
+}
+
+function extractTokenUsage(interaction: unknown): {
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+} | null {
+  if (!interaction || typeof interaction !== 'object') return null;
+  const usage = (interaction as { usage?: unknown }).usage;
+  if (!usage || typeof usage !== 'object') return null;
+  const u = usage as Record<string, unknown>;
+  const inputTokens = Number(u.total_input_tokens ?? u.input_tokens ?? 0);
+  const outputTokens = Number(u.total_output_tokens ?? u.output_tokens ?? 0);
+  const totalTokens = Number(u.total_tokens ?? inputTokens + outputTokens);
+  if (!Number.isFinite(totalTokens) || totalTokens <= 0) return null;
+  return {
+    inputTokens: Number.isFinite(inputTokens) && inputTokens >= 0 ? inputTokens : 0,
+    outputTokens: Number.isFinite(outputTokens) && outputTokens >= 0 ? outputTokens : 0,
+    totalTokens,
+  };
 }
 
 function formatGeminiErrorMessage(err: unknown, model: string): { status: number; message: string } {
@@ -446,13 +478,24 @@ app.post('/api/review/chunk', async (req: Request, res: Response) => {
     '</untrusted_pr_data>',
   ].join('\n');
 
+  let clientDisconnected = false;
+  req.on('close', () => {
+    if (!res.writableEnded) {
+      clientDisconnected = true;
+    }
+  });
+
+  const startedAt = Date.now();
   let jsonRetries = 0;
 
   while (jsonRetries <= 1) {
+    if (clientDisconnected) return;
     let lastError: unknown;
     let parsedText: string | null = null;
+    let usage: { inputTokens: number; outputTokens: number; totalTokens: number } | null = null;
 
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (clientDisconnected) return;
       try {
         const interaction = await ai.interactions.create({
           model,
@@ -472,21 +515,31 @@ app.post('/api/review/chunk', async (req: Request, res: Response) => {
           },
         });
         parsedText = interaction.output_text ?? '';
+        usage = extractTokenUsage(interaction);
         lastError = null;
         break;
       } catch (err) {
         lastError = err;
-        if (attempt < 2 && isRetryableGeminiError(err)) {
-          await new Promise((resolve) => setTimeout(resolve, 650 * 2 ** attempt));
+        // Fail fast on quota/429 errors instead of stalling for minutes
+        if (isRateOrQuotaError(err)) {
+          break;
+        }
+        if (attempt < 1 && isRetryableGeminiError(err) && !clientDisconnected) {
+          await new Promise((resolve) => setTimeout(resolve, 900));
           continue;
         }
         break;
       }
     }
 
+    if (clientDisconnected) return;
+
     if (lastError) {
       const mapped = formatGeminiErrorMessage(lastError, model);
-      res.status(mapped.status).json({ error: mapped.message });
+      res.status(mapped.status).json({
+        error: mapped.message,
+        ...(mapped.status === 429 ? { code: 'rate_limited' } : {}),
+      });
       return;
     }
 
@@ -494,7 +547,11 @@ app.post('/api/review/chunk', async (req: Request, res: Response) => {
       const cleaned = stripJsonFence(parsedText ?? '');
       const parsed = JSON.parse(cleaned);
       const normalized = normalizeModelPayload(parsed, filename);
-      res.json(normalized);
+      res.json({
+        ...normalized,
+        durationMs: Math.max(1, Date.now() - startedAt),
+        ...(usage ? { usage } : {}),
+      });
       return;
     } catch (syntaxErr) {
       if (jsonRetries === 0) {

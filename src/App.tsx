@@ -27,6 +27,7 @@ import type {
   ReviewResult,
   ReviewSettings,
   SessionRecentPr,
+  TokenUsage,
 } from './types/review';
 import { DEFAULT_SETTINGS, VERDICT_META } from './types/review';
 import { preprocessPrFiles } from './utils/diffPipeline';
@@ -79,6 +80,10 @@ function loadSavedSettings(): ReviewSettings {
       ...DEFAULT_SETTINGS,
       ...parsed,
       thinkingLevel: parsed.thinkingLevel ?? DEFAULT_SETTINGS.thinkingLevel,
+      changedLinesOnly:
+        typeof parsed.changedLinesOnly === 'boolean'
+          ? parsed.changedLinesOnly
+          : DEFAULT_SETTINGS.changedLinesOnly,
       severityFilter: {
         ...DEFAULT_SETTINGS.severityFilter,
         ...(parsed.severityFilter ?? {}),
@@ -511,6 +516,10 @@ export default function App() {
       let commentSeq = 0;
       let doneChunksCount = 0;
       let firstFatalError: string | null = null;
+      let inputTokensSum = 0;
+      let outputTokensSum = 0;
+      let totalTokensSum = 0;
+      let hasTokenUsage = false;
 
       for (const chunk of preprocessed.chunks) {
         if (controller.signal.aborted) {
@@ -548,10 +557,18 @@ export default function App() {
 
           const chunkData = (await chunkRes.json()) as Partial<ChunkReviewResponse> & {
             error?: string;
+            usage?: TokenUsage;
           };
 
           if (!chunkRes.ok) {
             throw new Error(chunkData.error ?? `Review failed for ${chunk.file}.`);
+          }
+
+          if (chunkData.usage && chunkData.usage.totalTokens > 0) {
+            hasTokenUsage = true;
+            inputTokensSum += chunkData.usage.inputTokens;
+            outputTokensSum += chunkData.usage.outputTokens;
+            totalTokensSum += chunkData.usage.totalTokens;
           }
 
           if (chunkData.summary) {
@@ -638,6 +655,15 @@ export default function App() {
         thinkingLevelUsed: settings.thinkingLevel,
         reviewedAt: new Date().toISOString(),
         durationMs,
+        ...(hasTokenUsage
+          ? {
+              tokenUsage: {
+                inputTokens: inputTokensSum,
+                outputTokens: outputTokensSum,
+                totalTokens: totalTokensSum,
+              },
+            }
+          : {}),
       };
       setReviewResult(nextResult);
       recordHistoryEntry(nextResult, postCheck.comments, durationMs, postCheck.verdict);
@@ -889,6 +915,8 @@ export default function App() {
                   sealKey={sealKey}
                   modelUsed={reviewResult.modelUsed}
                   thinkingLevelUsed={reviewResult.thinkingLevelUsed}
+                  durationMs={reviewResult.durationMs}
+                  tokenUsage={reviewResult.tokenUsage}
                 />
 
                 <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[290px_minmax(0,1fr)]">

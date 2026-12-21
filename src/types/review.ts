@@ -120,6 +120,7 @@ export interface ReviewSettings {
   maxComments: number;
   severityFilter: Record<Severity, boolean>;
   includeNitpicks: boolean;
+  changedLinesOnly: boolean;
   focusAreas: Record<FocusArea, boolean>;
   customRules: string;
   model: ModelId;
@@ -141,6 +142,12 @@ export interface ChunkReviewResponse {
   }>;
 }
 
+export interface TokenUsage {
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+}
+
 export interface ReviewResult {
   pr: PullRequestMeta;
   summary: string;
@@ -153,6 +160,7 @@ export interface ReviewResult {
   thinkingLevelUsed?: ThinkingLevel;
   reviewedAt: string;
   durationMs?: number;
+  tokenUsage?: TokenUsage;
 }
 
 /**
@@ -307,6 +315,7 @@ export const DEFAULT_SETTINGS: ReviewSettings = {
     nit: false,
   },
   includeNitpicks: false,
+  changedLinesOnly: true,
   focusAreas: {
     bugs: true,
     security: true,

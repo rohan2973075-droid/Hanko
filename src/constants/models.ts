@@ -1,5 +1,6 @@
 /**
- * Single source of truth for Gemini model IDs and reasoning depth options used by Hanko.
+ * Single source of truth for Gemini model IDs, reasoning depth options,
+ * and one-click review profiles used by Hanko.
  * Flash-class model is selected by default; Pro-class is selectable in Settings.
  */
 
@@ -11,6 +12,8 @@ export const MODEL_IDS = {
 export type ModelId = (typeof MODEL_IDS)[keyof typeof MODEL_IDS];
 
 export type ThinkingLevel = 'low' | 'medium' | 'high';
+
+export type ReviewProfileId = 'balanced' | 'security' | 'fast' | 'deep';
 
 export interface ModelOption {
   id: ModelId;
@@ -27,6 +30,25 @@ export interface ThinkingLevelOption {
   value: ThinkingLevel;
   label: string;
   description: string;
+}
+
+export interface ReviewProfile {
+  id: ReviewProfileId;
+  label: string;
+  summary: string;
+  model: ModelId;
+  thinkingLevel: ThinkingLevel;
+  confidenceThreshold: number;
+  maxComments: number;
+  includeNitpicks: boolean;
+  changedLinesOnly: boolean;
+  focusAreas: {
+    bugs: boolean;
+    security: boolean;
+    performance: boolean;
+    tests: boolean;
+    readability: boolean;
+  };
 }
 
 export const MODEL_OPTIONS: ModelOption[] = [
@@ -69,6 +91,81 @@ export const THINKING_LEVEL_OPTIONS: ThinkingLevelOption[] = [
   },
 ];
 
+export const REVIEW_PROFILES: ReviewProfile[] = [
+  {
+    id: 'balanced',
+    label: 'Balanced',
+    summary: 'Everyday PRs · Flash · High',
+    model: MODEL_IDS.FLASH,
+    thinkingLevel: 'high',
+    confidenceThreshold: 0.6,
+    maxComments: 15,
+    includeNitpicks: false,
+    changedLinesOnly: true,
+    focusAreas: {
+      bugs: true,
+      security: true,
+      performance: true,
+      tests: true,
+      readability: true,
+    },
+  },
+  {
+    id: 'fast',
+    label: 'Fast Check',
+    summary: 'Quick bug pass · Flash · Low',
+    model: MODEL_IDS.FLASH,
+    thinkingLevel: 'low',
+    confidenceThreshold: 0.75,
+    maxComments: 10,
+    includeNitpicks: false,
+    changedLinesOnly: true,
+    focusAreas: {
+      bugs: true,
+      security: true,
+      performance: false,
+      tests: false,
+      readability: false,
+    },
+  },
+  {
+    id: 'security',
+    label: 'Security Audit',
+    summary: 'Risk-focused · Pro · High',
+    model: MODEL_IDS.PRO,
+    thinkingLevel: 'high',
+    confidenceThreshold: 0.5,
+    maxComments: 25,
+    includeNitpicks: false,
+    changedLinesOnly: true,
+    focusAreas: {
+      bugs: true,
+      security: true,
+      performance: false,
+      tests: true,
+      readability: false,
+    },
+  },
+  {
+    id: 'deep',
+    label: 'Deep Review',
+    summary: 'Full coverage · Pro · High',
+    model: MODEL_IDS.PRO,
+    thinkingLevel: 'high',
+    confidenceThreshold: 0.55,
+    maxComments: 30,
+    includeNitpicks: true,
+    changedLinesOnly: true,
+    focusAreas: {
+      bugs: true,
+      security: true,
+      performance: true,
+      tests: true,
+      readability: true,
+    },
+  },
+];
+
 export const DEFAULT_MODEL_ID: ModelId = MODEL_IDS.FLASH;
 export const DEFAULT_THINKING_LEVEL: ThinkingLevel = 'high';
 
@@ -82,4 +179,33 @@ export const ALLOWED_THINKING_LEVELS: ReadonlySet<string> = new Set<string>(
 
 export function getModelOption(id: string): ModelOption {
   return MODEL_OPTIONS.find((m) => m.id === id) ?? MODEL_OPTIONS[0];
+}
+
+export function findMatchingProfileId(settings: {
+  model: ModelId;
+  thinkingLevel: ThinkingLevel;
+  confidenceThreshold: number;
+  maxComments: number;
+  includeNitpicks: boolean;
+  changedLinesOnly: boolean;
+  focusAreas: ReviewProfile['focusAreas'];
+}): ReviewProfileId | null {
+  for (const profile of REVIEW_PROFILES) {
+    if (
+      profile.model === settings.model &&
+      profile.thinkingLevel === settings.thinkingLevel &&
+      Math.abs(profile.confidenceThreshold - settings.confidenceThreshold) < 0.001 &&
+      profile.maxComments === settings.maxComments &&
+      profile.includeNitpicks === settings.includeNitpicks &&
+      profile.changedLinesOnly === settings.changedLinesOnly &&
+      profile.focusAreas.bugs === settings.focusAreas.bugs &&
+      profile.focusAreas.security === settings.focusAreas.security &&
+      profile.focusAreas.performance === settings.focusAreas.performance &&
+      profile.focusAreas.tests === settings.focusAreas.tests &&
+      profile.focusAreas.readability === settings.focusAreas.readability
+    ) {
+      return profile.id;
+    }
+  }
+  return null;
 }

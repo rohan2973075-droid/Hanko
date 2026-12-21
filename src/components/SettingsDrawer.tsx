@@ -1,5 +1,10 @@
 import { X } from 'lucide-react';
-import { MODEL_OPTIONS, THINKING_LEVEL_OPTIONS } from '../constants/models';
+import {
+  MODEL_OPTIONS,
+  REVIEW_PROFILES,
+  THINKING_LEVEL_OPTIONS,
+  findMatchingProfileId,
+} from '../constants/models';
 import type {
   FocusArea,
   ReviewSettings,
@@ -42,6 +47,8 @@ export function SettingsDrawer({
     onChange({ ...settings, [key]: value });
   };
 
+  const activeProfileId = findMatchingProfileId(settings);
+
   return (
     <div
       className="fixed inset-0 z-50 flex justify-end bg-black/65 backdrop-blur-[1px]"
@@ -71,8 +78,55 @@ export function SettingsDrawer({
         </div>
 
         <div className="flex-1 space-y-6 overflow-y-auto px-5 py-5">
-          {/* Model selector cards */}
+          {/* Quick review profiles */}
           <fieldset>
+            <legend className="text-xs font-semibold text-[#d8d8de]">
+              Review profile
+            </legend>
+            <div className="mt-2.5 grid grid-cols-2 gap-2">
+              {REVIEW_PROFILES.map((profile) => {
+                const selected = activeProfileId === profile.id;
+                return (
+                  <button
+                    key={profile.id}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() =>
+                      onChange({
+                        ...settings,
+                        model: profile.model,
+                        thinkingLevel: profile.thinkingLevel,
+                        confidenceThreshold: profile.confidenceThreshold,
+                        maxComments: profile.maxComments,
+                        includeNitpicks: profile.includeNitpicks,
+                        changedLinesOnly: profile.changedLinesOnly,
+                        severityFilter: {
+                          ...settings.severityFilter,
+                          nit: profile.includeNitpicks,
+                        },
+                        focusAreas: { ...profile.focusAreas },
+                      })
+                    }
+                    className={`cursor-pointer rounded-md border px-3 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-[#e54839] ${
+                      selected
+                        ? 'border-[#e54839]/70 bg-[#e54839]/[0.1]'
+                        : 'border-white/[0.09] bg-[#16161b] hover:border-white/[0.18]'
+                    }`}
+                  >
+                    <div className="text-xs font-semibold text-[#f0f0f4]">
+                      {profile.label}
+                    </div>
+                    <div className="mt-0.5 text-[10px] text-[#8a8a95]">
+                      {profile.summary}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+
+          {/* Model selector cards */}
+          <fieldset className="border-t border-white/[0.07] pt-5">
             <legend className="text-xs font-semibold text-[#d8d8de]">
               Gemini model
             </legend>
@@ -219,6 +273,28 @@ export function SettingsDrawer({
                 }
               }}
               className="mt-2 h-10 w-full rounded-md border border-white/[0.12] bg-[#18181e] px-3 font-mono text-sm tabular-nums text-[#f0f0f4] focus:border-[#d93829] focus:outline-none"
+            />
+          </div>
+
+          {/* Changed lines only toggle */}
+          <div className="flex items-start justify-between gap-4 border-t border-white/[0.07] pt-5">
+            <div>
+              <label
+                htmlFor="changed-lines-only"
+                className="block text-xs font-semibold text-[#d8d8de]"
+              >
+                Changed lines only
+              </label>
+              <p className="mt-0.5 text-xs text-[#7c7c88]">
+                Drop findings anchored to untouched context lines.
+              </p>
+            </div>
+            <input
+              id="changed-lines-only"
+              type="checkbox"
+              checked={settings.changedLinesOnly}
+              onChange={(e) => update('changedLinesOnly', e.target.checked)}
+              className="mt-1 h-4 w-4 cursor-pointer accent-[#d93829]"
             />
           </div>
 

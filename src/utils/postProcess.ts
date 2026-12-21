@@ -112,9 +112,14 @@ export function postProcessComments(
   reviewedFiles: ParsedFile[],
   settings: ReviewSettings,
 ): PostProcessResult {
+  const changedLinesOnly = settings.changedLinesOnly !== false;
   const validLinesByFile = new Map<string, Set<number>>();
   for (const file of reviewedFiles) {
-    validLinesByFile.set(file.filename, new Set(file.validNewLines));
+    const allowed =
+      changedLinesOnly && file.changedNewLines.length > 0
+        ? file.changedNewLines
+        : file.validNewLines;
+    validLinesByFile.set(file.filename, new Set(allowed));
   }
 
   let droppedOutOfHunk = 0;
@@ -122,7 +127,7 @@ export function postProcessComments(
   let droppedConfidence = 0;
   let droppedFiltered = 0;
 
-  // Step 1: Validate file and line against parsed hunks
+  // Step 1: Validate file and line against parsed hunks (and changed '+' lines when enabled)
   const inHunk: ReviewComment[] = [];
   for (const comment of rawComments) {
     const validLines = validLinesByFile.get(comment.file);

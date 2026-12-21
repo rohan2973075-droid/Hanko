@@ -48,6 +48,80 @@ var THINKING_LEVEL_OPTIONS = [
     description: "Deepest analysis for subtle bugs and security flaws."
   }
 ];
+var REVIEW_PROFILES = [
+  {
+    id: "balanced",
+    label: "Balanced",
+    summary: "Everyday PRs \xB7 Flash \xB7 High",
+    model: MODEL_IDS.FLASH,
+    thinkingLevel: "high",
+    confidenceThreshold: 0.6,
+    maxComments: 15,
+    includeNitpicks: false,
+    changedLinesOnly: true,
+    focusAreas: {
+      bugs: true,
+      security: true,
+      performance: true,
+      tests: true,
+      readability: true
+    }
+  },
+  {
+    id: "fast",
+    label: "Fast Check",
+    summary: "Quick bug pass \xB7 Flash \xB7 Low",
+    model: MODEL_IDS.FLASH,
+    thinkingLevel: "low",
+    confidenceThreshold: 0.75,
+    maxComments: 10,
+    includeNitpicks: false,
+    changedLinesOnly: true,
+    focusAreas: {
+      bugs: true,
+      security: true,
+      performance: false,
+      tests: false,
+      readability: false
+    }
+  },
+  {
+    id: "security",
+    label: "Security Audit",
+    summary: "Risk-focused \xB7 Pro \xB7 High",
+    model: MODEL_IDS.PRO,
+    thinkingLevel: "high",
+    confidenceThreshold: 0.5,
+    maxComments: 25,
+    includeNitpicks: false,
+    changedLinesOnly: true,
+    focusAreas: {
+      bugs: true,
+      security: true,
+      performance: false,
+      tests: true,
+      readability: false
+    }
+  },
+  {
+    id: "deep",
+    label: "Deep Review",
+    summary: "Full coverage \xB7 Pro \xB7 High",
+    model: MODEL_IDS.PRO,
+    thinkingLevel: "high",
+    confidenceThreshold: 0.55,
+    maxComments: 30,
+    includeNitpicks: true,
+    changedLinesOnly: true,
+    focusAreas: {
+      bugs: true,
+      security: true,
+      performance: true,
+      tests: true,
+      readability: true
+    }
+  }
+];
 var DEFAULT_MODEL_ID = MODEL_IDS.FLASH;
 var DEFAULT_THINKING_LEVEL = "high";
 var ALLOWED_MODEL_IDS = new Set(
@@ -757,12 +831,33 @@ function normalizeModelPayload(raw, fallbackFile) {
   }).filter((c) => c.line > 0 && c.body.length > 0);
   return { summary, verdict, comments };
 }
+function isRateOrQuotaError(err) {
+  if (!err || typeof err !== "object") return false;
+  const msg = String(err.message ?? "").toLowerCase();
+  const status = err.status;
+  return status === 429 || msg.includes("429") || msg.includes("resource_exhausted") || msg.includes("quota") || msg.includes("rate limit");
+}
 function isRetryableGeminiError(err) {
   if (!err || typeof err !== "object") return false;
   const msg = String(err.message ?? "").toLowerCase();
   const status = err.status;
-  if (typeof status === "number" && (status === 429 || status >= 500)) return true;
-  return msg.includes("429") || msg.includes("503") || msg.includes("500") || msg.includes("timeout") || msg.includes("overloaded") || msg.includes("unavailable") || msg.includes("econnreset");
+  if (typeof status === "number" && status >= 500) return true;
+  return msg.includes("503") || msg.includes("500") || msg.includes("timeout") || msg.includes("overloaded") || msg.includes("unavailable") || msg.includes("econnreset");
+}
+function extractTokenUsage(interaction) {
+  if (!interaction || typeof interaction !== "object") return null;
+  const usage = interaction.usage;
+  if (!usage || typeof usage !== "object") return null;
+  const u = usage;
+  const inputTokens = Number(u.total_input_tokens ?? u.input_tokens ?? 0);
+  const outputTokens = Number(u.total_output_tokens ?? u.output_tokens ?? 0);
+  const totalTokens = Number(u.total_tokens ?? inputTokens + outputTokens);
+  if (!Number.isFinite(totalTokens) || totalTokens <= 0) return null;
+  return {
+    inputTokens: Number.isFinite(inputTokens) && inputTokens >= 0 ? inputTokens : 0,
+    outputTokens: Number.isFinite(outputTokens) && outputTokens >= 0 ? outputTokens : 0,
+    totalTokens
+  };
 }
 function formatGeminiErrorMessage(err, model) {
   const rawMessage = err instanceof Error ? err.message : String(err);
@@ -938,11 +1033,21 @@ app.post("/api/review/chunk", async (req, res) => {
     patchText,
     "</untrusted_pr_data>"
   ].join("\n");
+  let clientDisconnected = false;
+  req.on("close", () => {
+    if (!res.writableEnded) {
+      clientDisconnected = true;
+    }
+  });
+  const startedAt = Date.now();
   let jsonRetries = 0;
   while (jsonRetries <= 1) {
+    if (clientDisconnected) return;
     let lastError;
     let parsedText = null;
-    for (let attempt = 0; attempt < 3; attempt++) {
+    let usage = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (clientDisconnected) return;
       try {
         const interaction = await ai.interactions.create({
           model,
@@ -961,27 +1066,39 @@ Note: The previous response was malformed JSON. Return strictly valid JSON match
           }
         });
         parsedText = interaction.output_text ?? "";
+        usage = extractTokenUsage(interaction);
         lastError = null;
         break;
       } catch (err) {
         lastError = err;
-        if (attempt < 2 && isRetryableGeminiError(err)) {
-          await new Promise((resolve) => setTimeout(resolve, 650 * 2 ** attempt));
+        if (isRateOrQuotaError(err)) {
+          break;
+        }
+        if (attempt < 1 && isRetryableGeminiError(err) && !clientDisconnected) {
+          await new Promise((resolve) => setTimeout(resolve, 900));
           continue;
         }
         break;
       }
     }
+    if (clientDisconnected) return;
     if (lastError) {
       const mapped = formatGeminiErrorMessage(lastError, model);
-      res.status(mapped.status).json({ error: mapped.message });
+      res.status(mapped.status).json({
+        error: mapped.message,
+        ...mapped.status === 429 ? { code: "rate_limited" } : {}
+      });
       return;
     }
     try {
       const cleaned = stripJsonFence(parsedText ?? "");
       const parsed = JSON.parse(cleaned);
       const normalized = normalizeModelPayload(parsed, filename);
-      res.json(normalized);
+      res.json({
+        ...normalized,
+        durationMs: Math.max(1, Date.now() - startedAt),
+        ...usage ? { usage } : {}
+      });
       return;
     } catch (syntaxErr) {
       if (jsonRetries === 0) {

@@ -5,6 +5,7 @@ import type {
   ReviewComment,
   Severity,
   SkippedFile,
+  TokenUsage,
   Verdict,
 } from '../types/review';
 import { SEVERITY_META, SEVERITY_ORDER, VERDICT_META } from '../types/review';
@@ -33,6 +34,8 @@ interface SummaryCardProps {
   sealKey: string;
   modelUsed?: string;
   thinkingLevelUsed?: string;
+  durationMs?: number;
+  tokenUsage?: TokenUsage;
 }
 
 export function SummaryCard({
@@ -50,6 +53,8 @@ export function SummaryCard({
   sealKey,
   modelUsed,
   thinkingLevelUsed,
+  durationMs,
+  tokenUsage,
 }: SummaryCardProps) {
   const [copiedMd, setCopiedMd] = useState(false);
   const counts = countBySeverity(comments);
@@ -150,6 +155,27 @@ export function SummaryCard({
                 <span className="text-[#9a9aa6]">
                   {modelMeta.shortLabel}
                   {thinkingLevelUsed ? ` (${thinkingLevelUsed})` : ''}
+                </span>
+              </>
+            )}
+            {!pr.isDemo && typeof durationMs === 'number' && durationMs > 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono tabular-nums text-[#8e8e98]">
+                  {(durationMs / 1000).toFixed(1)}s
+                </span>
+              </>
+            )}
+            {!pr.isDemo && tokenUsage && tokenUsage.totalTokens > 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span
+                  title={`Input: ${tokenUsage.inputTokens.toLocaleString()} · Output: ${tokenUsage.outputTokens.toLocaleString()}`}
+                  className="font-mono tabular-nums text-[#8e8e98]"
+                >
+                  {tokenUsage.totalTokens >= 1000
+                    ? `${(tokenUsage.totalTokens / 1000).toFixed(1)}k tokens`
+                    : `${tokenUsage.totalTokens} tokens`}
                 </span>
               </>
             )}
