@@ -1,0 +1,91 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-seal: "Noto Serif JP", "Hiragino Mincho ProN", "Yu Mincho", Georgia, serif;
+
+  --color-ink-950: #0b0b0c;
+  --color-ink-900: #111114;
+  --color-ink-850: #16161a;
+  --color-ink-800: #1d1d22;
+  --color-ink-700: #28282f;
+  --color-ink-600: #383842;
+
+  --color-vermilion: #d93829;
+  --color-vermilion-bright: #ea4b3c;
+  --color-vermilion-deep: #b3281b;
+}
+
+@layer base {
+  html {
+    background-color: #0b0b0c;
+    color: #ececee;
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: #0b0b0c;
+    color: #ececee;
+  }
+
+  button,
+  a,
+  input,
+  textarea,
+  select {
+    font-family: inherit;
+  }
+
+  /* Subtle dark scrollbars */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: #111114;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #2c2c34;
+    border-radius: 4px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #3d3d48;
+  }
+}
+
+@keyframes hanko-stamp {
+  0% {
+    opacity: 0;
+    transform: scale(1.65) rotate(-18deg);
+  }
+  58% {
+    opacity: 0.96;
+    transform: scale(0.95) rotate(-7deg);
+  }
+  78% {
+    opacity: 1;
+    transform: scale(1.03) rotate(-9deg);
+  }
+  100% {
+    opacity: 0.94;
+    transform: scale(1) rotate(-8deg);
+  }
+}
+
+.hanko-seal-animate {
+  animation: hanko-stamp 420ms cubic-bezier(0.18, 0.89, 0.32, 1.15) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hanko-seal-animate {
+    animation: none;
+    opacity: 0.94;
+    transform: scale(1) rotate(-8deg);
+  }
+}

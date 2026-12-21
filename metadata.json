@@ -1,0 +1,6 @@
+{
+  "name": "Hanko",
+  "description": "Every pull request gets its seal. An AI pull request reviewer powered by Gemini with inline diff comments, animated hanko verdict stamps, evaluation tracking, and GitHub Action export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
