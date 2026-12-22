@@ -168,6 +168,19 @@ test('fetchGitHubPrDetails fetches public repo without token with paginated file
   const seenUrls: string[] = [];
   const seenAuthHeaders: Array<string | undefined> = [];
 
+  const makeCommit = (i: number) => {
+    const sha = `abc123def456${String(i).padStart(4, '0')}`;
+    return {
+      sha,
+      html_url: `https://github.com/octocat/Hello-World/commit/${sha}`,
+      author: { login: 'octocat' },
+      commit: {
+        message: 'feat: add metrics\n\ndetails',
+        author: { name: 'Octo', date: '2026-01-01T00:00:00Z' },
+      },
+    };
+  };
+
   const mockFetch: typeof fetch = async (input, init) => {
     const url = String(input);
     seenUrls.push(url);
@@ -187,7 +200,7 @@ test('fetchGitHubPrDetails fetches public repo without token with paginated file
         changed_files: 101,
         state: 'closed',
         merged: true,
-        commits: 2,
+        commits: 101,
       });
     }
     if (url.includes('/files?per_page=100&page=1')) {
@@ -215,17 +228,10 @@ test('fetchGitHubPrDetails fetches public repo without token with paginated file
       ]);
     }
     if (url.includes('/commits?per_page=100&page=1')) {
-      return jsonResponse([
-        {
-          sha: 'abc123def4567890',
-          html_url: 'https://github.com/octocat/Hello-World/commit/abc123def4567890',
-          author: { login: 'octocat' },
-          commit: {
-            message: 'feat: add metrics\n\ndetails',
-            author: { name: 'Octo', date: '2026-01-01T00:00:00Z' },
-          },
-        },
-      ]);
+      return jsonResponse(Array.from({ length: 100 }, (_, i) => makeCommit(i)));
+    }
+    if (url.includes('/commits?per_page=100&page=2')) {
+      return jsonResponse([makeCommit(100)]);
     }
     return jsonResponse({}, 404);
   };
@@ -239,26 +245,26 @@ test('fetchGitHubPrDetails fetches public repo without token with paginated file
   assert.equal(result.ok, true);
   if (!result.ok) return;
   assert.equal(result.files.length, 101);
-  assert.equal(result.commits.length, 1);
+  assert.equal(result.commits.length, 101);
   assert.equal(result.commits[0].message, 'feat: add metrics');
   assert.equal(result.pr.state, 'merged');
-  assert.equal(result.pr.commitsCount, 1);
+  assert.equal(result.pr.commitsCount, 101);
   assert.equal(result.pr.htmlUrl, 'https://github.com/octocat/Hello-World/pull/1');
   assert.ok(seenAuthHeaders.every((h) => h === undefined));
   assert.ok(seenUrls.some((u) => u.includes('/files?per_page=100&page=2')));
-  assert.ok(seenUrls.some((u) => u.includes('/commits?per_page=100&page=1')));
+  assert.ok(seenUrls.some((u) => u.includes('/commits?per_page=100&page=2')));
 });
 
 test('fetchGitHubPrDetails handles private repo auth, invalid token, forbidden, rate limit, 404 distinction, empty diff, too many files, 5xx, and network errors', async () => {
   // Private repo with valid token
+  const privAuthHeaders: Array<string | undefined> = [];
   const privOk = await fetchGitHubPrDetails(
     { owner: 'corp', repo: 'private-app', pullNumber: 7 },
     'fake_test_token_value',
     {
-      fetchImpl: async (_input, init) => {
-        const auth = (init?.headers as Record<string, string>)?.Authorization;
-        assert.equal(auth, 'Bearer fake_test_token_value');
-        const url = String(_input);
+      fetchImpl: async (input, init) => {
+        privAuthHeaders.push((init?.headers as Record<string, string> | undefined)?.Authorization);
+        const url = String(input);
         if (url.endsWith('/pulls/7')) {
           return jsonResponse({
             title: 'Private fix',
@@ -282,8 +288,11 @@ test('fetchGitHubPrDetails handles private repo auth, invalid token, forbidden, 
     },
   );
   assert.equal(privOk.ok, true);
+  // Asserted outside the mock, so a failure isn't swallowed as a "network" error
+  assert.ok(privAuthHeaders.length > 0);
+  assert.ok(privAuthHeaders.every((h) => h === 'Bearer fake_test_token_value'));
 
-  // Invalid token (401) — never leaks token in error message
+  // Invalid token (401) — never leaks token anywhere in the result
   const secretToken = 'ghp_sensitive_value_never_leak';
   const unauth = await fetchGitHubPrDetails(
     { owner: 'corp', repo: 'private-app', pullNumber: 7 },
@@ -291,10 +300,10 @@ test('fetchGitHubPrDetails handles private repo auth, invalid token, forbidden, 
     { fetchImpl: async () => jsonResponse({ message: 'Bad credentials' }, 401) },
   );
   assert.equal(unauth.ok, false);
+  assert.equal(JSON.stringify(unauth).includes(secretToken), false);
   if (!unauth.ok) {
     assert.equal(unauth.code, 'unauthorized');
     assert.equal(unauth.message, 'Token rejected. Check it and try again.');
-    assert.equal(unauth.message.includes(secretToken), false);
   }
 
   // Insufficient permissions (403 non-rate-limit)
@@ -368,10 +377,12 @@ test('fetchGitHubPrDetails handles private repo auth, invalid token, forbidden, 
     { owner: 'octocat', repo: 'Hello-World', pullNumber: 1 },
     undefined,
     {
-      fetchImpl: async (input) =>
-        String(input).includes('/files')
+      fetchImpl: async (input) => {
+        const url = String(input);
+        return url.includes('/files') || url.includes('/commits')
           ? jsonResponse([])
-          : jsonResponse({ title: 'Empty', changed_files: 0, state: 'open' }),
+          : jsonResponse({ title: 'Empty', changed_files: 0, state: 'open' });
+      },
     },
   );
   assert.equal(emptyDiff.ok, false);
