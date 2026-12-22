@@ -3,8 +3,8 @@ import type {
   PrFetchErrorCode,
   PullRequestMeta,
   RawPrFile,
-} from '../types/review.ts';
-import { isSafeGitHubWebUrl, parseGitHubUrl } from './githubUrl.ts';
+} from '../types/review.js';
+import { isSafeGitHubWebUrl, parseGitHubUrl } from './githubUrl.js';
 
 export const GITHUB_API_BASE = 'https://api.github.com';
 export const DEFAULT_GITHUB_TIMEOUT_MS = 15_000;

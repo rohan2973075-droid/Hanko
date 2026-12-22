@@ -346,6 +346,14 @@ Available scripts in `package.json`:
 - `npm run lint` — Runs TypeScript type checking (`tsc --noEmit`)
 - `npm run clean` — Removes `dist`, `dist-server.mjs`, and `server.js`
 
+### Deploy to Vercel
+
+Hanko includes `vercel.json` and a serverless Express entrypoint (`api/index.ts`) backed by the same shared API app (`src/server/createApiApp.ts`) used by `server.ts`:
+
+1. Import the repository in **Vercel** (framework auto-detected as **Vite**, build command `npm run build`, output directory `dist`).
+2. Add **`GEMINI_API_KEY`** under **Project Settings → Environment Variables**.
+3. Deploy — static assets are served from `dist/`, client-side routes fall back to `/index.html`, and all `/api/*` requests run on `api/index.ts` (with `maxDuration: 60`).
+
 ---
 
 ## Testing & Verification
@@ -384,7 +392,10 @@ Optional environment variables supported by the workflow template: `HANKO_MODEL`
 
 ```text
 .
-├── server.ts                        # Express server + /api/* routes + Gemini client
+├── server.ts                        # Local/production Node server (reuses createApiApp)
+├── api/
+│   └── index.ts                     # Vercel serverless Express entrypoint
+├── vercel.json                      # Vercel Vite build, /api/* rewrites & maxDuration
 ├── index.html                       # App entry HTML
 ├── package.json                     # Dependencies and npm scripts
 ├── tsconfig.json                    # TypeScript configuration
@@ -393,6 +404,8 @@ Optional environment variables supported by the workflow template: `HANKO_MODEL`
 ├── docs/
 │   └── screenshots/                 # README screenshots (01–07)
 └── src/
+    ├── server/
+    │   └── createApiApp.ts          # Shared Express /api/* routes & Gemini client
     ├── App.tsx                      # Top-level app shell & state orchestration
     ├── main.tsx                     # React entry point
     ├── index.css                    # Tailwind CSS v4 entry
